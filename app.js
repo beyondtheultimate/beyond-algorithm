@@ -1,24 +1,72 @@
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const S=(h,b)=>`<section><h2>${h}</h2>${b}</section>`,ul=a=>'<ul>'+a.map(x=>`<li>${x}</li>`).join('')+'</ul>';
-const table=(h,r)=>`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(a=>`<tr>${a.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`;
-const SAMPLE='<p><span class="tag">Sample data for demonstration. Not real users or results.</span></p>';
-function quiz(el,title,qs){el.innerHTML=qs.map((q,i)=>`<fieldset><legend>${i+1}. ${esc(q[0])} (${q[4]||1} mark)</legend>${q[1].map((o,j)=>`<label><input type="radio" name="q${i}" value="${j}"> ${esc(o)}</label>`).join('')}<p></p></fieldset>`).join('')+'<button>Check answers</button><p role="status"></p>';
-const btn=el.querySelector('button'),msg=el.querySelector('[role=status]');btn.onclick=()=>{const picks=qs.map((_,i)=>el.querySelector(`[name=q${i}]:checked`));if(picks.includes(null)){msg.textContent='Answer every question first.';return}let s=0,t=0;el.querySelectorAll('fieldset').forEach((f,i)=>{const q=qs[i],ok=+picks[i].value==q[2],m=q[4]||1;t+=m;if(ok)s+=m;const p=f.querySelector('p');p.className=ok?'ok':'bad';p.textContent=(ok?'Correct. ':`Not quite. Answer: ${q[1][q[2]]}. `)+q[3];f.disabled=true});btn.disabled=true;msg.textContent=`Score: ${s}/${t}. `+saveAttempt(title,s,t)}}
-const TALK=[['Giving a hint','Just tell me the answer to the learning rate question.','Let’s work it out together. At x = 5 on (x − 3)², is the slope positive or negative? What does subtracting it do to x?'],['Explaining a result','A* explored fewer squares with the estimate on. Why?','The estimate makes squares that lead away from the goal look more expensive, so they wait. Look at your blue squares: which side of the start was skipped?'],['Checking understanding','So the median is always better than the mean?','Not always. Suppose five friends split a bill. Which number, times five, gives back the total? Try it with 10, 10, 10, 10, 60.']];
-const bubble=(who,t)=>`<p><b>${who}:</b> ${t}</p>`;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S=(h,b)=>`<section><h2>${esc(h)}</h2>${b}</section>`,ul=a=>'<ul>'+a.map(x=>`<li>${x}</li>`).join('')+'</ul>';
+const table=(headers,rows)=>`<div class="scroll"><table><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr>${rows.map(row=>`<tr>${row.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`;
+const bubble=(who,text)=>`<p><b>${esc(who)}:</b> ${esc(text)}</p>`;
+const LAB_CONTEXT={};
+
 const V={
-home,
-concepts:()=>'<h1>Six concepts, three subjects</h1>'+Object.entries(CATS).map(([k,v])=>S(k,`<p>${v}</p>`+CONCEPTS.filter(c=>c[0]==k).map(c=>`<h3>${c[1]}</h3><p>${c[2]} ${c[3]?`<a href="#lab-${c[3]}">Open the lab</a>`:'(Reading only for now.)'}</p>`).join(''))).join(''),
-lab:id=>{const L=LABS[id];return `<h1>${L.t}</h1>${S('What is it?',L.what)}${S('Why is it useful?',L.why)}${S('How does it work?',L.how)}${S('A real-world example',L.ex)}${S('You will learn to',L.goals)}${S('Predict before you run',L.predict.map(p=>`<label>${p}<input placeholder="My guess"></label>`).join(''))}${S('Experiment','<ol>'+L.steps.map(s=>`<li>${s}</li>`).join('')+'</ol><div id="sim"></div>')}${S('What to observe',L.see)}<section><details><summary><h2 style="display:inline">Explain the results</h2></summary><p>${L.explain}</p></details></section>${S('Lab assistant hints','<p>Scripted demo hints, not live Gemini.</p><button id="hint">Give me a hint</button><div id="hints" aria-live="polite"></div>')}${S('Knowledge check','<div id="quiz"></div>')}`},
-assistant:()=>`<h1>Lab assistant</h1><p><span class="tag">Example conversations written for this demo. Gemini is not connected.</span></p>${TALK.map(t=>S(t[0],bubble('Student',t[1])+bubble('Assistant',t[2]))).join('')}${S('Try the demo replies','<div id="chat" aria-live="polite"></div><label>Your question<input id="ask" placeholder="Why did my k-means groups change?"></label><button id="send">Send</button>')}`};
-function addQ(){const d=document.createElement('fieldset'),n='c'+Math.random().toString(36).slice(2);d.innerHTML=`<legend>Question</legend><label>Question text<input class="qt"></label>${[1,2,3,4].map(i=>`<label>Option ${i}<input class="op"></label><label><input type="radio" name="${n}" value="${i-1}"> Option ${i} is correct</label>`).join('')}<label>Marks<input type="number" class="qm" min="1" value="1"></label><label>Explanation shown after answering<input class="qe"></label><button>Remove question</button>`;d.querySelector('button').onclick=()=>d.remove();$('#qs').append(d)}
-function render(){const r=location.hash.slice(1)||'home',lab=r.startsWith('lab-')&&LABS[r.slice(4)]?r.slice(4):null,m=$('main');document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash=='#'+r));if(!guard(r))return;header();document.body.classList.toggle('auth',!!AUTHV[r]);m.innerHTML=AUTHV[r]?AUTHV[r]():PAGES[r]?PAGES[r]():lab?V.lab(lab):(V[r]&&r!='lab'?V[r]:V.home)();
-document.body.dataset.page=r;const h1=m.querySelector('h1');document.title=(r=='home'||!h1?'':h1.textContent+' | ')+'Beyond Algorithm';
-if(r=='home')animate();
-if(AUTHV[r])bindAuth(r);
-if(PAGES[r])bindPortal(r);
-if(lab){SIM[lab]($('#sim'));gateLab(lab);let n=0;$('#hint').onclick=()=>{const h=LABS[lab].hints[n++];if(h)$('#hints').innerHTML+=bubble('Hint '+n,h);if(n>=2)$('#hint').disabled=true}}
-if(r=='assistant')$('#send').onclick=()=>{const v=$('#ask').value.trim();if(!v)return;const k=/mean|median/i.test(v)?'mean':/mean|k-?means|cluster|group/i.test(v)?'kmeans':/gradient|rate|slope/i.test(v)?'gradient':/a\*|path|maze/i.test(v)?'astar':null;const key=/k-?means|cluster/i.test(v)?'kmeans':k;$('#chat').innerHTML+=bubble('You',esc(v))+bubble('Demo assistant',key?LABS[key].hints[0]:'Which lab is this about: A*, gradient descent, k-means or mean vs median?');$('#ask').value=''}}
-document.addEventListener('click',e=>{const d=e.target.dataset;if(d.done){DB.work[d.done].done=true;render()}if(d.pub){const w=DB.work[d.pub];if(!w.live&&(!w.text||!w.due)){$('#msg').textContent='This draft needs instructions and a deadline. Create it again with both.';return}w.live=!w.live;render()}if(d.take){const w=DB.work[d.take];let t=$('#take');if(!t){t=document.createElement('div');e.target.after(t)}quiz(t,w.title,w.qs)}});
-document.addEventListener('click',e=>{const g=e.target.closest('[data-go]'),l=e.target.closest('[data-lab]');if(g)document.getElementById(g.dataset.go).scrollIntoView();if(l)location.hash='lab-'+l.dataset.lab;if(e.target.id=='menu')e.target.setAttribute('aria-expanded',$('nav').classList.toggle('open'));else if(e.target.closest('nav a'))$('nav').classList.remove('open');if(!e.target.closest('summary'))$('nav details').open=false});
-addEventListener('hashchange',()=>{render();scrollTo(0,0)});render();
+  home,
+  concepts:()=>'<h1>Six concepts, three subjects</h1>'+Object.entries(CATS).map(([category,description])=>S(category,`<p>${esc(description)}</p>`+CONCEPTS.filter(c=>c[0]===category).map(c=>`<h3>${esc(c[1])}</h3><p>${esc(c[2])} ${c[3]?`<a href="#lab-${c[3]}">Open the lab</a>`:'(Reading only for now.)'}</p>`).join(''))).join(''),
+  lab:id=>{const L=LABS[id];return `<h1>${esc(L.t)}</h1>${S('What is it?',esc(L.what))}${S('Why is it useful?',esc(L.why))}${S('How does it work?',esc(L.how))}${S('A real-world example',esc(L.ex))}${S('You will learn to',esc(L.goals))}${S('Predict before you run',L.predict.map(p=>`<label>${esc(p)}<input placeholder="My guess"></label>`).join(''))}${S('Experiment',`<ol>${L.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol><div id="sim"></div>`)}${S('What to observe',esc(L.see))}<section><details><summary><h2 style="display:inline">Explain the results</h2></summary><p>${esc(L.explain)}</p></details></section>${S('Lab assistant hints','<p>Try a hint before checking the explanation.</p><button id="hint">Give me a hint</button><div id="hints" aria-live="polite"></div>')}${S('Knowledge check','<div id="quiz"><p>Check your understanding with questions from the server.</p><button id="start-lab-quiz">Start knowledge check</button><p id="quiz-status" role="status"></p></div>')}`},
+  assistant:()=>`<h1>Lab assistant</h1><p><span class="tag">Ask for a hint or talk through a result from any lab.</span></p>${S('Try a question','<label>Lab<select id="assistant-lab">'+Object.entries(LABS).map(([id,l])=>`<option value="${id}">${esc(l.t)}</option>`).join('')+'</select></label><div id="chat" aria-live="polite"></div><label>Your question<input id="ask" placeholder="Why did my groups change?"></label><button id="send">Ask the lab assistant</button><p id="assistant-status" role="status"></p>')}`
+};
+
+function addQ(){
+  const d=document.createElement('fieldset'),n='q'+Math.random().toString(36).slice(2);
+  d.innerHTML=`<legend>Question</legend><label>Question text<input class="qt"></label>${[1,2,3,4].map(i=>`<label>Option ${i}<input class="op"></label><label><input type="radio" name="${n}" value="${i-1}"> Option ${i} is correct</label>`).join('')}<label>Marks<input type="number" class="qm" min="1" value="1"></label><label>Explanation shown after answering<input class="qe"></label><button type="button">Remove question</button>`;
+  d.querySelector('button').onclick=()=>d.remove();$('#qs').append(d);
+}
+function gateLab(id){
+  const user=AUTH.current(),row=document.createElement('div');row.id='lab-actions';$('#sim').after(row);
+  if(user?.role==='teacher')row.innerHTML='<p>Experiment history is for student accounts. The simulation remains available.</p>';
+  else {
+    row.innerHTML='<button id="save-experiment">Save experiment</button><p id="save-status" role="status"></p>';
+    $('#save-experiment').onclick=async()=>{
+      const result=$('#out')?.textContent||'';if(!result)return $('#save-status').textContent='Run or change the experiment first, then save it.';
+      const prediction=[...document.querySelectorAll('input[placeholder="My guess"]')].map(x=>x.value.trim()).filter(Boolean).join('; ');
+      const draft={lab_id:id,result,prediction};
+      if(!user){try{sessionStorage.setItem('ba_draft',JSON.stringify(draft))}catch{}ask(`lab-${id}`);return}
+      if(user.role!=='student')return $('#save-status').textContent='Only student accounts can save experiment history.';
+      const button=$('#save-experiment');button.disabled=true;button.textContent='Saving…';
+      try{await Api.post('/experiments',draft);$('#save-status').textContent='Experiment saved to your learning history.';toast('Experiment saved.')}catch(e){$('#save-status').textContent=e.message}finally{button.disabled=false;button.textContent='Save experiment'};
+    };
+    try{const draft=JSON.parse(sessionStorage.getItem('ba_draft')||'null');if(user?.role==='student'&&draft?.lab_id===id){Api.post('/experiments',draft).then(()=>{sessionStorage.removeItem('ba_draft');toast('Your experiment was saved.');}).catch(e=>toast(e.message))}}catch{}
+  }
+  const quiz=$('#quiz');
+  $('#start-lab-quiz').onclick=()=>{if(!user){ask(`lab-${id}`);return}if(user.role!=='student'){quiz.querySelector('#quiz-status').textContent='Knowledge checks are available to student accounts.';return}startLabQuiz(quiz,id)};
+}
+async function sendAssistant(){
+  const button=$('#send'),message=$('#ask').value.trim(),labId=$('#assistant-lab').value,status=$('#assistant-status');
+  if(!message){status.textContent='Enter a question first.';return}
+  const context=LAB_CONTEXT[labId]||{};
+  button.disabled=true;button.textContent='Thinking…';status.textContent='Waiting for the assistant…';
+  $('#chat').insertAdjacentHTML('beforeend',bubble('You',message));
+  try{const result=await Api.post('/assistant/chat',{lab_id:labId,message,context});$('#chat').insertAdjacentHTML('beforeend',bubble('Lab assistant',result.answer));status.textContent='';$('#ask').value=''}
+  catch(e){status.textContent=e.status===503?'The Gemini assistant is not configured on the backend yet. Your simulations and hints still work.':e.message}
+  finally{button.disabled=false;button.textContent='Ask the lab assistant'}
+}
+function render(){
+  const route=location.hash.slice(1)||'home',lab=route.startsWith('lab-')&&LABS[route.slice(4)]?route.slice(4):null,main=$('main');
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+route));
+  if(!guard(route))return;
+  header();document.body.classList.toggle('auth',!!AUTHV[route]);
+  main.innerHTML=AUTHV[route]?AUTHV[route]():PAGES[route]?PAGES[route]():lab?V.lab(lab):(V[route]&&route!=='lab'?V[route]:V.home)();
+  document.body.dataset.page=route;
+  const h1=main.querySelector('h1');document.title=(route==='home'||!h1?'':h1.textContent+' | ')+'Beyond Algorithm';
+  if(route==='home')animate();
+  if(AUTHV[route])bindAuth(route);
+  if(PAGES[route])bindPortal(route);
+  if(lab){SIM[lab]($('#sim'));gateLab(lab);const capture=()=>{const values={};document.querySelectorAll('#sim input,#sim select').forEach(x=>{if(x.type==='checkbox')values[x.id||x.name]=x.checked;else values[x.id||x.name]=x.value});LAB_CONTEXT[lab]={simulation_result:$('#out')?.textContent||'',controls:values}};capture();new MutationObserver(capture).observe($('#sim'),{subtree:true,childList:true,characterData:true,attributes:true});$('#sim').addEventListener('input',capture);$('#sim').addEventListener('change',capture);let n=0;$('#hint').onclick=()=>{const hint=LABS[lab].hints[n++];if(hint)$('#hints').insertAdjacentHTML('beforeend',bubble('Hint '+n,hint));if(n>=LABS[lab].hints.length)$('#hint').disabled=true}}
+  if(route==='assistant')$('#send').onclick=sendAssistant;
+}
+document.addEventListener('click',e=>{
+  const go=e.target.closest('[data-go]'),labLink=e.target.closest('[data-lab]');
+  if(go)document.getElementById(go.dataset.go)?.scrollIntoView({behavior:'smooth'});
+  if(labLink)location.hash='lab-'+labLink.dataset.lab;
+  if(e.target.id==='menu')e.target.setAttribute('aria-expanded',$('nav').classList.toggle('open'));
+  else if(e.target.closest('nav a'))$('nav').classList.remove('open');
+  if(!e.target.closest('summary'))$('nav details').open=false;
+});
+window.addEventListener('hashchange',()=>{render();scrollTo(0,0)});
+Api.bootstrap().finally(render);

@@ -7,3 +7,12 @@ node_modules/
 dist/
 build/
 .vscode/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.db
+.pytest_cache/
+.mypy_cache/
+
+*.sqlite*
