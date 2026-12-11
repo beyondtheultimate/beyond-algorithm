@@ -16,12 +16,19 @@ from app.security import *
 from app.seed import seed_labs
 
 def aware(d): return d.replace(tzinfo=timezone.utc) if d and d.tzinfo is None else d
+def refresh_cookie_policy(request):
+    forwarded=request.headers.get('x-forwarded-proto','').split(',')[0].strip().lower()
+    secure=request.url.scheme=='https' or forwarded=='https'
+    return secure,('none' if secure else 'lax')
+
 def issue_refresh(db,user):
     token=new_refresh(); db.add(RefreshToken(user_id=user.id,token_hash=token_hash(token),expires_at=datetime.now(timezone.utc)+timedelta(days=settings.refresh_token_days))); return token
-def auth_response(db,user,response):
+def auth_response(db,user,response,request):
+    access=access_token(user)
     token=issue_refresh(db,user); db.commit()
-    response.set_cookie('ba_refresh',token,httponly=True,secure=True,samesite='none',path='/api/v1/auth',max_age=settings.refresh_token_days*86400)
-    return {'access_token':access_token(user),'token_type':'bearer','user':UserOut.model_validate(user)}
+    secure,samesite=refresh_cookie_policy(request)
+    response.set_cookie('ba_refresh',token,httponly=True,secure=secure,samesite=samesite,path='/api/v1/auth',max_age=settings.refresh_token_days*86400)
+    return {'access_token':access,'token_type':'bearer','user':UserOut.model_validate(user)}
 def room_for_teacher(db,room_id,user):
     r=db.get(Classroom,room_id)
     if not r: raise HTTPException(404,'Classroom not found')
@@ -51,7 +58,8 @@ async def lifespan(app):
 app=FastAPI(title='Beyond Algorithm API',version='1.0.0',lifespan=lifespan)
 dev_origins=['http://localhost:5500','http://127.0.0.1:5500']
 configured_origins=[x.strip() for x in settings.frontend_origins.split(',') if x.strip()]
-app.add_middleware(CORSMiddleware,allow_origins=list(dict.fromkeys(configured_origins+dev_origins)),allow_credentials=True,allow_methods=['*'],allow_headers=['*'])
+production_origins=['https://beyond-algorithm.vercel.app']
+app.add_middleware(CORSMiddleware,allow_origins=list(dict.fromkeys(configured_origins+dev_origins+production_origins)),allow_credentials=True,allow_methods=['*'],allow_headers=['*'])
 
 @app.get('/health')
 def health(db:Session=Depends(get_db)):
@@ -60,23 +68,28 @@ def health(db:Session=Depends(get_db)):
     return {'status':'ok','database':'ok'}
 
 @app.post('/api/v1/auth/signup',status_code=201)
-def signup(data:Signup,response:Response,db:Session=Depends(get_db)):
+def signup(data:Signup,response:Response,request:Request,db:Session=Depends(get_db)):
     email=str(data.email).lower()
     if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,'An account with this email already exists')
     user=User(name=data.name.strip(),email=email,password_hash=hash_password(data.password),role=data.role,institution=data.institution)
-    db.add(user); db.flush()
+    db.add(user)
+    try: db.flush()
+    except IntegrityError:
+        db.rollback()
+        if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,'An account with this email already exists')
+        raise
     if data.classroom_code:
         if data.role!='student': raise HTTPException(422,'Only students can join a classroom')
         room=db.scalar(select(Classroom).where(Classroom.code==data.classroom_code.upper()))
         if not room: raise HTTPException(404,'Classroom code not found')
         db.add(Membership(classroom_id=room.id,student_id=user.id))
-    return auth_response(db,user,response)
+    return auth_response(db,user,response,request)
 
 @app.post('/api/v1/auth/login')
-def login(data:Login,response:Response,db:Session=Depends(get_db)):
+def login(data:Login,response:Response,request:Request,db:Session=Depends(get_db)):
     user=db.scalar(select(User).where(User.email==str(data.email).lower()))
     if not user or not verify_password(user.password_hash,data.password): raise HTTPException(401,'Email or password is incorrect')
-    return auth_response(db,user,response)
+    return auth_response(db,user,response,request)
 
 @app.post('/api/v1/auth/refresh')
 def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
@@ -86,17 +99,20 @@ def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     row=db.scalar(select(RefreshToken).where(RefreshToken.token_hash==h).with_for_update())
     if not row or row.revoked_at or aware(row.expires_at)<=now: raise HTTPException(401,'Refresh token is invalid or expired')
     user=db.get(User,row.user_id)
+    access=access_token(user)
     row.revoked_at=now; nxt=issue_refresh(db,user); row.replaced_by=token_hash(nxt)
     db.commit()
-    response.set_cookie('ba_refresh',nxt,httponly=True,secure=True,samesite='none',path='/api/v1/auth',max_age=settings.refresh_token_days*86400)
-    return {'access_token':access_token(user),'token_type':'bearer','user':UserOut.model_validate(user)}
+    secure,samesite=refresh_cookie_policy(request)
+    response.set_cookie('ba_refresh',nxt,httponly=True,secure=secure,samesite=samesite,path='/api/v1/auth',max_age=settings.refresh_token_days*86400)
+    return {'access_token':access,'token_type':'bearer','user':UserOut.model_validate(user)}
 
 @app.post('/api/v1/auth/logout',status_code=204)
 def logout(request:Request,response:Response,db:Session=Depends(get_db)):
     raw=request.cookies.get('ba_refresh')
     row=db.scalar(select(RefreshToken).where(RefreshToken.token_hash==token_hash(raw))) if raw else None
     if row and not row.revoked_at: row.revoked_at=datetime.now(timezone.utc); db.commit()
-    response.delete_cookie('ba_refresh',path='/api/v1/auth',httponly=True,secure=True,samesite='none')
+    secure,samesite=refresh_cookie_policy(request)
+    response.delete_cookie('ba_refresh',path='/api/v1/auth',httponly=True,secure=secure,samesite=samesite)
 
 @app.get('/api/v1/auth/me',response_model=UserOut)
 def me(user:User=Depends(current_user)): return user

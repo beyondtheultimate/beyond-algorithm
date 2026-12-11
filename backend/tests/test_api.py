@@ -21,6 +21,46 @@ def test_signup_login_refresh_and_rotation(client,account):
     client.cookies.set('ba_refresh',new_cookie)
     assert client.get('/api/v1/auth/me',headers={'Authorization':'Bearer '+rotated.json()['access_token']}).status_code==200
 
+def test_local_http_auth_cookie_lifecycle_and_duplicate_signup(client):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    import uuid
+    email=f'{uuid.uuid4().hex}@example.com'
+    payload={'name':'Local User','email':email,'password':'correct horse battery','role':'student'}
+    with TestClient(app,base_url='http://127.0.0.1:5500') as local:
+        created=local.post('/api/v1/auth/signup',json=payload)
+        assert created.status_code==201
+        cookie_header=created.headers['set-cookie'].lower()
+        assert 'httponly' in cookie_header and 'samesite=lax' in cookie_header
+        assert 'secure' not in cookie_header
+        assert local.get('/api/v1/auth/me',headers={'Authorization':'Bearer '+created.json()['access_token']}).status_code==200
+        duplicate=local.post('/api/v1/auth/signup',json=payload)
+        assert duplicate.status_code==409
+        logged=local.post('/api/v1/auth/login',json={'email':email,'password':'correct horse battery'})
+        assert logged.status_code==200 and logged.json()['user']['role']=='student'
+        refreshed=local.post('/api/v1/auth/refresh')
+        assert refreshed.status_code==200
+        assert local.get('/api/v1/auth/me',headers={'Authorization':'Bearer '+refreshed.json()['access_token']}).status_code==200
+        assert local.post('/api/v1/auth/logout').status_code==204
+        assert local.post('/api/v1/auth/refresh').status_code==401
+
+def test_missing_jwt_secret_fails_authentication_without_creating_account(client,monkeypatch):
+    from app.config import settings
+    import uuid
+    monkeypatch.setattr(settings,'jwt_secret','')
+    email=f'{uuid.uuid4().hex}@example.com'
+    payload={'name':'Unconfigured User','email':email,'password':'correct horse battery','role':'student'}
+    response=client.post('/api/v1/auth/signup',json=payload)
+    assert response.status_code==503
+    assert client.post('/api/v1/auth/signup',json=payload).status_code==503
+
+def test_production_frontend_cors(client):
+    origin='https://beyond-algorithm.vercel.app'
+    preflight=client.options('/api/v1/auth/login',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'})
+    assert preflight.status_code==200
+    assert preflight.headers.get('access-control-allow-origin')==origin
+    assert preflight.headers.get('access-control-allow-credentials')=='true'
+
 def test_teacher_login_and_frontend_cors(client,account):
     body,_=account('teacher')
     logged=client.post('/api/v1/auth/login',json={'email':body['user']['email'],'password':'correct horse battery'})

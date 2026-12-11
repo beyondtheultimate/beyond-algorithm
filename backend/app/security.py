@@ -25,8 +25,9 @@ def access_token(user:User)->str:
 def new_refresh(): return secrets.token_urlsafe(48)
 def current_user(creds:HTTPAuthorizationCredentials|None=Depends(bearer),db:Session=Depends(get_db)):
     if not creds: raise HTTPException(401,'Authentication required',headers={'WWW-Authenticate':'Bearer'})
+    secret=_secret()
     try:
-        claims=jwt.decode(creds.credentials,_secret(),algorithms=['HS256'])
+        claims=jwt.decode(creds.credentials,secret,algorithms=['HS256'])
         if claims.get('type')!='access': raise ValueError()
         user=db.get(User,int(claims['sub']))
     except Exception: user=None

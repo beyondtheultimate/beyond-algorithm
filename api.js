@@ -1,5 +1,11 @@
 // Same-origin-independent API client. Access tokens live only in this page's memory.
-const API_BASE = 'http://127.0.0.1:8000/api/v1';
+const API_BASE = (() => {
+  const configured = String(window.BA_API_BASE || '').trim();
+  if (configured) return configured.replace(/\/+$/, '').replace(/\/api\/v1$/i, '') + '/api/v1';
+  const host = window.location.hostname;
+  if (host === 'localhost' || host === '127.0.0.1') return `${window.location.protocol}//${host}:8000/api/v1`;
+  return 'https://beyond-algorithm.onrender.com/api/v1';
+})();
 const Api = (() => {
   let accessToken = null;
   let currentUser = null;
